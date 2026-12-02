@@ -268,6 +268,29 @@ input[type='radio'] {
   font-weight: 700;
 }
 
+/* 新着の件数（掲示板の新着、未処理の参加申し込み、イベントへの新しい申込） */
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+/* ドロワーの「メニュー」ボタンに付ける、新着があることの印 */
+.nav-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 /* スマホの幅（640px 未満。Layout.tsx の DRAWER_QUERY と合わせる）では、メニューを右から開くドロワーにする */
 .menu-button {
   display: inline-flex;
@@ -814,6 +837,11 @@ ul.error {
   background: var(--few-bg);
   color: var(--few-text);
 }
+/* 掲示板の新着、イベントへの新しい申込 */
+.badge-new {
+  background: var(--accent);
+  color: #fff;
+}
 .list-heading {
   margin: 0;
   font-family: var(--font-heading);
@@ -848,6 +876,16 @@ ul.error {
   gap: 12px;
   margin: 0;
   padding-left: 24px;
+}
+/* 申し込むときに書いたコメント */
+.registrant-comment {
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent-light);
+  background: var(--bg);
+  border-radius: 4px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 /* 本文（Markdown） */
@@ -1426,4 +1464,72 @@ img.avatar {
   .main .actions > .button-text {
     align-self: center;
   }
+}
+
+/* ---------------------------------------------------------------- 出欠 */
+
+.registrant-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.attendance {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+/* 欠席を選んだときは、出席と見分けやすい色にする */
+.attendance .segmented button:last-child[aria-pressed='true'] {
+  background: var(--text-sub);
+}
+.attendance .error {
+  font-size: 13px;
+}
+
+/* 集計の表。狭い画面では、表だけを横にスクロールする */
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card, 12px);
+  background: var(--card);
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.data-table th,
+.data-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--divider);
+  text-align: right;
+  white-space: nowrap;
+}
+.data-table th[scope='row'],
+.data-table thead th:first-child {
+  text-align: left;
+  white-space: normal;
+  min-width: 10em;
+  font-weight: 400;
+}
+.data-table thead th {
+  color: var(--text-sub);
+  font-size: 12px;
+  font-weight: 700;
+}
+.data-table tbody tr:last-child th,
+.data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.data-table .badge {
+  margin-left: 6px;
+}
+.table-sub {
+  display: block;
+  color: var(--text-sub);
+  font-size: 12px;
 }

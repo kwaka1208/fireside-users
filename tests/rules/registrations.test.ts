@@ -22,7 +22,10 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
+import { listAllRegistrations, setAttendance } from '../../web/src/lib/attendance';
 import { getEvent } from '../../web/src/lib/events';
+import { LIMITS } from '../../web/src/lib/limits';
+import { listNewRegistrations } from '../../web/src/lib/notices';
 import type { Member, Role } from '../../web/src/lib/membership';
 import {
   cancelRegistration,
@@ -150,6 +153,33 @@ describe('申込', () => {
     const reg = await getMyRegistration(userDb('alice'), 'ev', 'alice');
     expect(reg?.realName).toBe('alice 本名');
     expect(reg?.email).toBe('alice@example.com');
+  });
+
+  it('コメントを付けて申し込める。前後の空白は取り、空なら書かない', async () => {
+    await seedEvent('ev');
+    await assertSucceeds(register(userDb('alice'), 'ev', memberOf('alice'), '  車いすで参加します\n'));
+    expect((await getMyRegistration(userDb('alice'), 'ev', 'alice'))?.comment).toBe('車いすで参加します');
+    await assertSucceeds(register(userDb('bob'), 'ev', memberOf('bob'), '   '));
+    const bob = await getMyRegistration(userDb('bob'), 'ev', 'bob');
+    expect(bob).not.toBeNull();
+    expect(bob && 'comment' in bob).toBe(false);
+  });
+
+  it('長すぎるコメント、文字でないコメント、ほかの項目は書けない', async () => {
+    await seedEvent('ev');
+    await assertFails(register(userDb('alice'), 'ev', memberOf('alice'), 'あ'.repeat(LIMITS.registrationComment + 1)));
+    const base = { uid: 'alice', realName: 'alice 本名', nickname: 'alice', email: 'alice@example.com', createdAt: serverTimestamp() };
+    const write = (extra: Record<string, unknown>) => {
+      const db = userDb('alice');
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'events', 'ev', 'registrations', 'alice'), { ...base, ...extra });
+      batch.update(doc(db, 'events', 'ev'), { registrationCount: increment(1) });
+      return batch.commit();
+    };
+    await assertFails(write({ comment: 123 }));
+    await assertFails(write({ comment: '' }));
+    await assertFails(write({ note: 'x' }));
+    await assertSucceeds(register(userDb('alice'), 'ev', memberOf('alice'), 'あ'.repeat(LIMITS.registrationComment)));
   });
 
   it('管理者も、メンバーとして申し込める', async () => {
@@ -341,6 +371,12 @@ describe('読み取り', () => {
     expect(regs.map((r) => r.eventId).sort()).toEqual(['ev1', 'ev2']);
   });
 
+  it('管理者は collectionGroup で、新しい申込を読める（メニューのバッジ用）', async () => {
+    const regs = await assertSucceeds(listNewRegistrations(userDb('admin'), 0));
+    expect(regs.map((r) => `${r.eventId}/${r.uid}`).sort()).toEqual(['ev1/alice', 'ev1/bob', 'ev2/alice']);
+    await assertFails(listNewRegistrations(userDb('alice'), 0));
+  });
+
   it('collectionGroup で、ほかの人の申込や、絞り込まない検索は読めない', async () => {
     await assertFails(listMyRegistrations(userDb('alice'), 'bob'));
     await assertFails(getDocs(collectionGroup(userDb('alice'), 'registrations')));
@@ -352,5 +388,43 @@ describe('読み取り', () => {
     );
     const event = await getEvent(userDb('admin'), 'ev1');
     expect(event?.registrationCount).toBe(2);
+  });
+});
+
+describe('出欠', () => {
+  beforeEach(async () => {
+    await seedEvent('ev');
+    await seedRegistration('ev', 'alice');
+  });
+
+  async function attendedOf(uid: string) {
+    return (await getMyRegistration(userDb(uid), 'ev', uid))?.attended;
+  }
+
+  it('管理者は出席・欠席を付け、未確認に戻せる', async () => {
+    await assertSucceeds(setAttendance(userDb('admin'), 'ev', 'alice', true));
+    expect(await attendedOf('alice')).toBe(true);
+    await assertSucceeds(setAttendance(userDb('admin'), 'ev', 'alice', false));
+    expect(await attendedOf('alice')).toBe(false);
+    await assertSucceeds(setAttendance(userDb('admin'), 'ev', 'alice', null));
+    expect(await attendedOf('alice')).toBeUndefined();
+  });
+
+  it('本人やほかの参加者は付けられない', async () => {
+    await assertFails(setAttendance(userDb('alice'), 'ev', 'alice', true));
+    await assertFails(setAttendance(userDb('bob'), 'ev', 'alice', true));
+  });
+
+  it('真偽値でない値や、ほかの項目といっしょには変えられない', async () => {
+    const ref = doc(userDb('admin'), 'events', 'ev', 'registrations', 'alice');
+    await assertFails(updateDoc(ref, { attended: 'yes' }));
+    await assertFails(updateDoc(ref, { attended: true, realName: '別の名前' }));
+  });
+
+  it('管理者は、集計のためにすべての申込を読める。参加者は読めない', async () => {
+    await seedRegistration('ev', 'bob');
+    const all = await assertSucceeds(listAllRegistrations(userDb('admin')));
+    expect(all.map((r) => r.uid).sort()).toEqual(['alice', 'bob']);
+    await assertFails(listAllRegistrations(userDb('alice')));
   });
 });
