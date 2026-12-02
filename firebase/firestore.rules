@@ -184,6 +184,28 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
+    // notices/{uid}：新着の知らせを、どこまで見たか（メニューのバッジ用。ドキュメント ID は uid）。
+    // 端末をまたいで同じ数を出すため、本人だけが読み書きする。中身は日時と話題の ID だけ。
+    // boardSeenAt・registrationsSeenAt：掲示板・イベント管理の一覧を最後に見たところ。
+    // readTopics：開いて読んだ話題（話題の ID → そのときの最後の書き込みの日時）。古いものは画面が捨てる
+    // ------------------------------------------------------------------
+    match /notices/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+
+      allow create, update: if isMember()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['boardSeenAt', 'registrationsSeenAt', 'readTopics'])
+        && request.resource.data.get('boardSeenAt', request.time) is timestamp
+        && request.resource.data.get('boardSeenAt', request.time) <= request.time
+        && request.resource.data.get('registrationsSeenAt', request.time) is timestamp
+        && request.resource.data.get('registrationsSeenAt', request.time) <= request.time
+        && request.resource.data.get('readTopics', {}) is map
+        && request.resource.data.get('readTopics', {}).size() <= 200;
+
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // ------------------------------------------------------------------
     // members/{uid}：グループのメンバー（ドキュメント ID は uid）
     // ------------------------------------------------------------------
     match /members/{uid} {
@@ -634,6 +656,11 @@ service cloud.firestore {
           && request.resource.data.realName == getAfter(memberPath(uid)).data.realName
           && request.resource.data.nickname == getAfter(memberPath(uid)).data.nickname;
 
+        // 管理者が出欠を付ける（attended：出席は true、欠席は false。消すと未確認）。ほかの項目は変えられない
+        allow update: if isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attended'])
+          && (!('attended' in request.resource.data) || request.resource.data.attended is bool);
+
         // 取り込み
         allow write: if importing();
 
@@ -653,10 +680,13 @@ service cloud.firestore {
           && request.time < get(eventPath(eventId)).data.startAt
           && getAfter(eventPath(eventId)).data.registrationCount == get(eventPath(eventId)).data.registrationCount - 1;
 
-        // 名前とメールアドレスは、自分の members の内容を写す
+        // 名前とメールアドレスは、自分の members の内容を写す。
+        // コメント（comment）は書かなくてもよい。書くときは 1〜200 文字（管理者だけが読む）
         function validRegistration(uid, d) {
           let me = get(memberPath(uid)).data;
-          return exactKeys(d, ['uid', 'realName', 'nickname', 'email', 'createdAt'])
+          return d.keys().hasOnly(['uid', 'realName', 'nickname', 'email', 'createdAt', 'comment'])
+            && d.keys().hasAll(['uid', 'realName', 'nickname', 'email', 'createdAt'])
+            && (!('comment' in d) || text(d.comment, 1, 200))
             && d.uid == uid
             && d.realName == me.realName
             && d.nickname == me.nickname
@@ -668,10 +698,12 @@ service cloud.firestore {
 
     // ------------------------------------------------------------------
     // registrations の collectionGroup 検索：マイページで自分の申込を探す。
-    // where('uid', '==', 自分の uid) で絞り込んで読む
+    // where('uid', '==', 自分の uid) で絞り込んで読む。
+    // 管理者は、すべての申込を読める（新しい申込をメニューのバッジで知らせるため）
     // ------------------------------------------------------------------
     match /{path=**}/registrations/{uid} {
       allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow read: if isAdmin();
       // 新しい uid に移したメンバーが、元の uid の申込を探す
       allow read: if signedIn() && resource.data.uid == get(relinkPath(request.auth.uid)).data.oldUid;
     }
